@@ -667,7 +667,14 @@ function pickControl({ step, redraw, rerender, targetKey = 'pickTarget' }) {
         .catch((e) => ({ ok: false, error: String(e?.message ?? e) }));
       recordPickDebug({ event: 'pick-element-result', ok: res?.ok === true, error: res?.error ?? null, tabId: res?.tabId ?? null });
       if (!res?.ok) {
-        state.pickTarget = null;
+        /**
+         * THE CALLER'S SLOT, NOT THE BASIC ONE.
+         *
+         * `state.pickTarget` is the Basic tab's slot; the Window tab's is `state.windowPickTarget`. Clearing the wrong one left the
+         * window's banner on screen and its button reading "Picking…" after a pick that never started, and filed the NEXT pick against
+         * a step the panel had stopped watching.
+         */
+        state[targetKey] = null;
         state.pickError = String(res?.error ?? 'could not start the picker');
         /**
          * THE ERROR HAS TO BE VISIBLE, IN THE TAB THE USER IS LOOKING AT.
@@ -4333,7 +4340,17 @@ function renderTree() {
       el('span', { text: t('hint.picking') }),
       el('button', {
         text: t('action.cancel'),
-        onclick: async () => { state.pickTarget = null; await send({ type: 'cancel-picking' }); render(); },
+        /**
+         * THE BANNER'S CANCEL CLEARS THE SLOT THAT IS ACTUALLY WAITING.
+         *
+         * The banner names the tab it belongs to, so it clears that tab's slot. A hardcoded `state.pickTarget` would leave the Window
+         * tab's target set and its banner on screen after a cancel pressed inside the Window tab.
+         */
+        onclick: async () => {
+          state[state.windowPickTarget ? 'windowPickTarget' : 'pickTarget'] = null;
+          await send({ type: 'cancel-picking' });
+          render();
+        },
       }),
     ));
   }
